@@ -6,6 +6,10 @@ services:
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
+    disk:
+      name: coupon-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: 18
@@ -32,4 +36,10 @@ services:
       - key: EMAILJS_USER_ID
         sync: false
       - key: EMAILJS_STATUS_TEMPLATE_ID
+        sync: false
+      - key: INFLUENCER_DB_PATH
+        value: /var/data/influencers-data.json
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
         sync: false

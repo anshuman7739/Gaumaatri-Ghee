@@ -196,8 +196,17 @@ function loadDb() {
   try {
     const redisDb = readUpstashDbSync();
     if (redisDb && typeof redisDb === 'object') {
-      dbCache = normalizeDbShape(redisDb);
-      return dbCache;
+      const normalizedRedisDb = normalizeDbShape(redisDb);
+      // An empty Redis value can be created by an earlier cold boot and must
+      // not permanently replace the coupons bundled with the repository.
+      const redisLooksEmpty = normalizedRedisDb.coupons.length === 0 &&
+        normalizedRedisDb.influencers.length === 0 &&
+        normalizedRedisDb.orders.length === 0;
+
+      if (!redisLooksEmpty) {
+        dbCache = normalizedRedisDb;
+        return dbCache;
+      }
     }
   } catch (e) {
     console.warn('⚠️ Redis DB read failed — falling back to file cache:', e.message);
@@ -205,17 +214,29 @@ function loadDb() {
 
   try {
     ensureDbFile();
-    const raw = fs.readFileSync(DB_PATH, 'utf8');
+    let raw = fs.existsSync(DB_PATH) ? fs.readFileSync(DB_PATH, 'utf8') : '';
+
+    // Vercel and other serverless hosts may boot from an empty /tmp database.
+    // Recover the repository-backed database once, then persist it to Redis.
+    if (process.env.VERCEL && (!raw || raw === JSON.stringify(DEFAULT_DB, null, 2))) {
+      for (const bundledPath of [ROOT_DB_PATH, LEGACY_DB_PATH]) {
+        if (fs.existsSync(bundledPath) && fs.statSync(bundledPath).size > 0) {
+          raw = fs.readFileSync(bundledPath, 'utf8');
+          break;
+        }
+      }
+    }
+
     const parsed = raw ? JSON.parse(raw) : {};
     dbCache = normalizeDbShape(parsed);
+    if (process.env.VERCEL && dbCache.coupons.length > 0) {
+      writeUpstashDbSync(dbCache);
+    }
     return dbCache;
   } catch (e) {
     console.warn('⚠️ File-based DB read failed — bootstrapping empty DB:', e.message);
   }
 
-  // NEVER blank the database during a transient storage outage.
-  // If there is no durable data to load, keep the app on a bootstrap state
-  // rather than overwriting the in-memory cache with an empty default.
   if (!dbCache) {
     dbCache = normalizeDbShape(DEFAULT_DB);
   }
@@ -369,6 +390,7 @@ function updateCoupon(couponCode, patch = {}) {
   if (patch.applicableProducts !== undefined) coupon.applicableProducts = Array.isArray(patch.applicableProducts) ? patch.applicableProducts : [];
   if (patch.influencerId !== undefined) coupon.influencerId = String(patch.influencerId || '').trim() || null;
   if (patch.influencerName !== undefined) coupon.influencerName = String(patch.influencerName || '').trim() || null;
+  if (patch.enabled !== undefined) coupon.enabled = patch.enabled === false ? false : true;
 
   saveDb(db);
   return coupon;

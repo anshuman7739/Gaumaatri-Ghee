@@ -863,6 +863,9 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     server: 'Gaumaatri Ghee Payment System',
     razorpay: 'connected',
+    couponStorage: process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+      ? 'upstash-durable'
+      : (process.env.INFLUENCER_DB_PATH ? 'configured-file-durable' : 'local-file'),
     timestamp: new Date().toISOString()
   });
 });
